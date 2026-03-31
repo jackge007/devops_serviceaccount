@@ -1,43 +1,51 @@
+# DevOps ServiceAccount
+
+    go version go1.24.9
+        # make mod
+        # make run
+
 # 业务假设
-  SA.ExpirationDate 统一时间格式 YYYYMMDD UTC 时区  
-  剩余天数向下取整 举例 24-48 小时内过期 剩余天数为 1  
-  0值处理 0-24 小时内过期 剩余天数为 0  
-  负值处理 已过期不到 24 小时 剩余天数为 -1  
-  错误处理: fail-fast后由调用方决定  
-  空值零值处理:    
-    - 输入:nil   输出: nil , error  //反序列化失败  
-    - 输入:[]byte{} 输出: nil,error //反序列化失败  
-    - 输入: []byte{data:[]} 输出 []byte{data:[]},nil  
 
-# calculate.go
-    思路:   基于 GOLang 标准库 json 实现, 数据反序列化时依赖标准反射实现.  
-    好处:   实现简单,容易验证维护,无第三方依赖,适合CLI和小payload等场景.  
-    风险:   对超大(比如1MB)数据输入,有栈溢出风险.  
+- `SA.ExpirationDate` 使用 UTC 时区 `YYYYMMDD` 格式。
+- 剩余天数按整天向下取整：
+  - 24-48 小时内过期 -> `1`
+  - 0-24 小时内过期 -> `0`
+  - 已过期不足 24 小时 -> `-1`
+- 错误策略：
+  - `calculate.go` / `filter.go` 采用 fail-fast。
+  - `stream.go` 对单条坏数据采用 continue，并将 `RemainingDays` 标记为 `-1`。
+- 空输入处理：
+  - 输入 `nil` -> 输出 `{"data":[]}`, `nil`
+  - 输入 `[]byte{}` -> 输出 `{"data":[]}`, `nil`
+  - 输入 `{"data":[]}` -> 输出 `{"data":[]}`, `nil`
 
-# filter.go
-    思路:   使用 jsoniter 与 sync.Pool 降低 GC 压力,实现接收器方便调用和扩展.  
-    好处:   可维护性和高性能的均衡实现，结果确定性强.  
-    未来:   fail-fast 和 Log exception and continue 两种策略可配置化.  
+# 模块说明
 
-# stream.go
-    思路:   JSON decoder/encoder 流式处理, 大输入数据下“边读边写”，错误处理改为“单条坏数据继续”.  
-    好处:   内存友好，超大payload场景,吞度量更稳定.  
-    风险:   不适合高频次小输入数据，logger未注入,只考虑data单一顶层字段，其他字段未透传.  
+## calculate.go
+- 基于 Go 标准库 `encoding/json`。
+- 实现简单、依赖少，适合 CLI 和小 payload。
 
-# serviceaccount.go
-    思路:   通过标准 io.Reader io.Writer 倒置依赖，finctional options 保留扩展空间，根据payload大小做策略分流.  
-    优点:   工程化分层和解耦，契约清晰简单，可包内替换具体实现利于长期维护.  
-    风险:   因抽象层增加了理解成本,需优化文档写清楚接口契约，更激进的GoJson库未必值得.  
+## filter.go
+- 使用 `jsoniter` + `sync.Pool`，在性能与可维护性之间平衡。
+- 当前策略为 fail-fast，未来可扩展为策略可配置。
 
+## stream.go
+- 使用 decoder/encoder 进行流式处理，适配大输入场景。
+- 在高吞吐量场景下内存更稳定；当前仅处理顶层 `data` 字段。
+
+## serviceaccount.go
+- 基于 `io.Reader` / `io.Writer` 与 functional options 做分层。
+- 按 payload 大小在 calculate/filter/stream 三条路径间分流。
 
 # 性能测试 Benchmark
 
-  ## 测试环境
-  goos: darwin  
-  goarch: amd64  
-  pkg: devops.ai/serviceaccount  
-  cpu: Intel(R) Core(TM) i7-7567U CPU @ 3.50GHz  
-  ## 测试结果
+## 测试环境
+goos: darwin  
+goarch: amd64  
+pkg: devops.ai/serviceaccount  
+cpu: Intel(R) Core(TM) i7-7567U CPU @ 3.50GHz  
+
+## 测试结果
 | 名称                      | 执行次数  | 每次操作耗时    | 每次操作内存分配 | 每次操作分配次数 |
 |---------------------------|----------:|----------------:|-----------------:|-----------------:|
 | CalcRemainingDays_ManyJSON-4 | 264438    | 4470 ns/op      | 808 B/op         | 19 allocs/op      |

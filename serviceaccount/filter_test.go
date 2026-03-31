@@ -45,8 +45,11 @@ func TestRemainingDaysUntil(t *testing.T) {
 func TestFilterList(t *testing.T) {
 	t.Run("empty payload returns empty list", func(t *testing.T) {
 		out, err := FilterList(nil)
-		require.Error(t, err)
-		assert.Nil(t, out)
+		require.NoError(t, err)
+
+		var list ServiceAccountList
+		require.NoError(t, json.Unmarshal(out, &list))
+		assert.Empty(t, list.Data)
 	})
 
 	t.Run("invalid json returns error", func(t *testing.T) {

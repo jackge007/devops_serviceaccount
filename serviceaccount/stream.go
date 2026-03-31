@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	json "github.com/goccy/go-json" //More aggressive JSON parser for Extreme performance
+	json "github.com/goccy/go-json"
 )
 
 // FilterListStream reads a JSON stream containing service accounts, calculates
@@ -16,18 +16,17 @@ func FilterListStream(r io.Reader, w io.Writer) error {
 	decoder := json.NewDecoder(r)
 	encoder := json.NewEncoder(w)
 
-	// Assume only data feild input
 	if err := findToken(decoder, "data"); err != nil {
-		return fmt.Errorf("failed to find data field: %v", err)
+		return fmt.Errorf("stream: find data field: %w", err)
 	}
 
 	t, err := decoder.Token()
 	if err != nil || t != json.Delim('[') {
-		return fmt.Errorf("expected array start '[': %v", err)
+		return fmt.Errorf("stream: expected array start '[': %v", err)
 	}
 
 	if _, err := w.Write([]byte(`{"data":[`)); err != nil {
-		return err
+		return fmt.Errorf("stream: write output prefix: %w", err)
 	}
 
 	// Use UTC midnight to compute full-day remaining intervals.
@@ -36,34 +35,41 @@ func FilterListStream(r io.Reader, w io.Writer) error {
 
 	isFirst := true
 	for decoder.More() {
-		var sa ServiceAccount // reuse local variable
+		var sa ServiceAccount
 		if err := decoder.Decode(&sa); err != nil {
-			return err
+			return fmt.Errorf("stream: decode service account: %w", err)
 		}
 
 		targetUnix, err := parseYYYYMMDDToUnix(sa.ExpirationDate)
 		if err == nil {
-			sa.RemainingDays = strconv.Itoa(int((targetUnix - nowUnix) / secondsPerDay))
+			remainingSeconds := targetUnix - nowUnix
+			remainingDays := int(remainingSeconds / secondsPerDay)
+			if remainingDays == 0 && remainingSeconds <= 0 {
+				remainingDays = -1
+			}
+			sa.RemainingDays = strconv.Itoa(remainingDays)
 		} else {
-			sa.RemainingDays = "-1" // Marked expired for invalid ExpirationDate format
-			// TODO: Better to use injected logger instead
-			log.Printf("remainingDays: failed to filter user %s: %v", sa.UserName, err)
+			sa.RemainingDays = "-1"
+			log.Printf("stream: remainingDays: failed to filter user %s: %v", sa.UserName, err)
 		}
 
 		if !isFirst {
 			if _, err := w.Write([]byte(`,`)); err != nil {
-				return err
+				return fmt.Errorf("stream: write item delimiter: %w", err)
 			}
 		}
 		isFirst = false
 
 		if err := encoder.Encode(sa); err != nil {
-			return err
+			return fmt.Errorf("stream: encode service account: %w", err)
 		}
 	}
 
 	_, err = w.Write([]byte(`]}`))
-	return err
+	if err != nil {
+		return fmt.Errorf("stream: write output suffix: %w", err)
+	}
+	return nil
 }
 
 // findToken scans JSON tokens until it finds the requested field name.
@@ -80,14 +86,14 @@ func findToken(dec *json.Decoder, key string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("key not found")
+	return fmt.Errorf("stream: key %q not found", key)
 }
 
 // parseYYYYMMDDToUnix parses an 8-digit UTC YYYYMMDD string to midnight unix seconds.
-// better performance than time.ParseInLocation for this specific format, and avoids allocations.
+// It is specialized for this format and avoids extra allocations.
 func parseYYYYMMDDToUnix(s string) (int64, error) {
 	if len(s) != 8 {
-		return 0, fmt.Errorf("invalid date format: %s", s)
+		return 0, fmt.Errorf("stream: invalid date format: %s", s)
 	}
 
 	// Compiler Optimization: BCE Bounds Check Elimination
@@ -95,7 +101,7 @@ func parseYYYYMMDDToUnix(s string) (int64, error) {
 
 	for i := range 8 {
 		if s[i] < '0' || s[i] > '9' {
-			return 0, fmt.Errorf("invalid date format: %s", s)
+			return 0, fmt.Errorf("stream: invalid date format: %s", s)
 		}
 	}
 
@@ -104,7 +110,7 @@ func parseYYYYMMDDToUnix(s string) (int64, error) {
 	d := int(s[6]-'0')*10 + int(s[7]-'0')
 
 	if m < 1 || m > 12 {
-		return 0, fmt.Errorf("invalid date: %s", s)
+		return 0, fmt.Errorf("stream: invalid date: %s", s)
 	}
 
 	var daysInMonth = [13]int{0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
@@ -115,7 +121,7 @@ func parseYYYYMMDDToUnix(s string) (int64, error) {
 	}
 
 	if d < 1 || d > limit {
-		return 0, fmt.Errorf("invalid date: %s", s)
+		return 0, fmt.Errorf("stream: invalid date: %s", s)
 	}
 
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix(), nil

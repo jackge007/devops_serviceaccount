@@ -2,6 +2,7 @@ package serviceaccount
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"testing"
 	"time"
@@ -52,6 +53,39 @@ func TestParseYYYYMMDDToUnix(t *testing.T) {
 				t.Fatalf("got %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestFilterListStream_ContinueOnBadRecord(t *testing.T) {
+	input := []byte(`{"data":[{"UserName":"good-user","ExpirationDate":"20261231"},{"UserName":"bad-user","ExpirationDate":"2026-12-31"}]}`)
+
+	var out bytes.Buffer
+	err := FilterListStream(bytes.NewReader(input), &out)
+	if err != nil {
+		t.Fatalf("FilterListStream returned error for bad record strategy: %v", err)
+	}
+
+	var list ServiceAccountList
+	if err := json.Unmarshal(out.Bytes(), &list); err != nil {
+		t.Fatalf("failed to unmarshal stream output: %v", err)
+	}
+
+	if len(list.Data) != 2 {
+		t.Fatalf("expected 2 records, got %d", len(list.Data))
+	}
+
+	if list.Data[0].UserName != "good-user" {
+		t.Fatalf("expected first record to be good-user, got %q", list.Data[0].UserName)
+	}
+	if list.Data[0].RemainingDays == "" {
+		t.Fatal("expected first record RemainingDays to be populated")
+	}
+
+	if list.Data[1].UserName != "bad-user" {
+		t.Fatalf("expected second record to be bad-user, got %q", list.Data[1].UserName)
+	}
+	if list.Data[1].RemainingDays != "-1" {
+		t.Fatalf("expected bad record RemainingDays to be -1, got %q", list.Data[1].RemainingDays)
 	}
 }
 

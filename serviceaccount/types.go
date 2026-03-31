@@ -21,6 +21,6 @@ type ServiceAccount struct {
 	Name        string `json:"Name,omitempty"`
 	Description string `json:"Description,omitempty"`
 
-	ExpirationDate string `json:"ExpirationDate"`          // UTC in YYYYMMDD format.
-	RemainingDays  string `json:"RemainingDays,omitempty"` // Truncated of full days before expired.
+	ExpirationDate string `json:"ExpirationDate"`          // UTC date in YYYYMMDD format.
+	RemainingDays  string `json:"RemainingDays,omitempty"` // Truncated full days before expiration.
 }

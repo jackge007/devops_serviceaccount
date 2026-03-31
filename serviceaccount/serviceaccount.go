@@ -11,11 +11,7 @@ const (
 )
 
 // NewProcessor returns a processor for stream-based service account filtering.
-//
 // It supports an optional functional-options configuration:
-//
-//	processor := serviceaccount.NewProcessor()
-//	processor := serviceaccount.NewProcessor(serviceaccount.WithThresholds(...))
 func NewProcessor(opts ...ProcessorOption) *processor {
 	p := &processor{
 		calcThreshold:   int64(defaultCalcThreshold),
@@ -52,8 +48,8 @@ func (p *processor) SetThresholds(calcThreshold, filterThreshold int64) *process
 	return p
 }
 
-// Process implements StreamProcessor by choosing the best path for the input size.
-// Small inputs use CalcRemainingDays, 
+// Process implements Processor by choosing the best path for the input size.
+// Small inputs use CalcRemainingDays,
 // mid-sized inputs use FilterList,
 // large inputs stream through FilterListStream.
 func (p processor) Process(r io.Reader, w io.Writer) error {
@@ -74,7 +70,7 @@ func (p processor) Process(r io.Reader, w io.Writer) error {
 	}
 
 	// Case 2 Medium: Filter payloads if size > calcThreshold and size <= filterThreshold.
-	// continue to read the rest from buffer and decide if stream processing is needed.
+	// Continue reading to determine whether stream processing is needed.
 	buf := bytes.NewBuffer(probe.Bytes())
 	total := int64(n)
 	tmp := make([]byte, 32<<10)

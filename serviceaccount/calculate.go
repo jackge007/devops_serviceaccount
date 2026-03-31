@@ -1,52 +1,46 @@
 package serviceaccount
 
 import (
-	"encoding/json" // Less dependency and more stable with Go standard library
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
 )
 
-// CalcRemainingDays parses the input JSON bytes of ServiceAccountList,
-// calculates the remaining days until expiration for each ServiceAccount,
-// sets the RemainingDays field, and returns the marshaled JSON result.
+// CalcRemainingDays parses ServiceAccountList JSON and fills RemainingDays.
 // All time calculations are performed in UTC.
-// The remaining days are truncated (rounded down) to an integer value.
+// Remaining days are truncated (rounded down) to full days.
 func CalcRemainingDays(original []byte) ([]byte, error) {
-	var list ServiceAccountList
-
 	if len(original) == 0 {
 		return json.Marshal(ServiceAccountList{})
 	}
 
+	var list ServiceAccountList
 	if err := json.Unmarshal(original, &list); err != nil {
-		return nil, fmt.Errorf("unmarshal original service accounts: %w", err)
+		return nil, fmt.Errorf("calculate: unmarshal original service accounts: %w", err)
 	}
 
+	todayUTC := time.Now().UTC().Truncate(24 * time.Hour)
 	for i := range list.Data {
 		sa := &list.Data[i]
 
-		// Fast fail
-		expireDate, err := time.ParseInLocation("20060102", sa.ExpirationDate, time.UTC)
+		expireDate, err := time.ParseInLocation(yyyymmddLayout, sa.ExpirationDate, time.UTC)
 		if err != nil {
-			return nil, fmt.Errorf("parse expiration date %q: %w", sa.ExpirationDate, err)
+			return nil, fmt.Errorf("calculate: parse expiration date %q: %w", sa.ExpirationDate, err)
 		}
 
-		// Calculate from UTC midnight today using integer seconds difference.
-		nowUTC := time.Now().UTC().Truncate(24 * time.Hour)
-		remainingSeconds := expireDate.Unix() - nowUTC.Unix()
+		remainingSeconds := expireDate.Unix() - todayUTC.Unix()
 		remainingDays := int(remainingSeconds / secondsPerDay)
 
-		// Already expired even less than 24 hours
 		if remainingDays == 0 && remainingSeconds <= 0 {
-			remainingDays = remainingDays - 1
+			remainingDays--
 		}
 		sa.RemainingDays = strconv.Itoa(remainingDays)
 	}
 
 	calculated, err := json.Marshal(&list)
 	if err != nil {
-		return nil, fmt.Errorf("marshal result: %w", err)
+		return nil, fmt.Errorf("calculate: marshal result: %w", err)
 	}
 
 	return calculated, nil

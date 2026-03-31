@@ -13,6 +13,9 @@ all: fmt build test bench
 fmt:
 	go fmt ./...
 
+mod: 
+	go mod download && go mod tidy && go mod verify
+
 build: fmt
 	CGO_ENABLED=0 go build -ldflags "-s -w -buildid=" -o ./bin/$(APP_NAME)
 
