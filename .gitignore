@@ -1,0 +1,5 @@
+**/dist/**
+**/bin/**
+**/debug/**
+.vscode/
+.DS_Store
