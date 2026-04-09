@@ -12,39 +12,25 @@ const (
 
 // NewProcessor returns a processor for stream-based service account filtering.
 // It supports an optional functional-options configuration:
-func NewProcessor(opts ...ProcessorOption) *processor {
+func NewProcessor() *processor {
 	p := &processor{
 		calcThreshold:   int64(defaultCalcThreshold),
 		filterThreshold: int64(defaultFilterThreshold),
 	}
-	for _, opt := range opts {
-		if opt != nil {
-			opt(p)
-		}
-	}
 	return p
-}
-
-// ProcessorOption configures a Processor.
-type ProcessorOption func(*processor)
-
-// WithThresholds sets thresholds used by the processor.
-func WithThresholds(calcThreshold, filterThreshold int64) ProcessorOption {
-	return func(p *processor) {
-		if calcThreshold > 0 {
-			p.calcThreshold = calcThreshold
-		}
-		if filterThreshold > 0 {
-			p.filterThreshold = filterThreshold
-		}
-	}
 }
 
 // SetThresholds updates the size thresholds used by the processor.
 // calcThreshold is the boundary for CalcRemainingDays, and filterThreshold is
 // the boundary for FilterList vs FilterListStream.
 func (p *processor) SetThresholds(calcThreshold, filterThreshold int64) *processor {
-	WithThresholds(calcThreshold, filterThreshold)(p)
+	if calcThreshold > 0 {
+		p.calcThreshold = calcThreshold
+	}
+
+	if filterThreshold > 0 {
+		p.filterThreshold = filterThreshold
+	}
 	return p
 }
 
